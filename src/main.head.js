@@ -321,43 +321,27 @@ const UI_CSS = `
   .sp-spinner, .sp-panel, .sp-toast { animation: none; }
 }
 
-/* ---------- 反馈 ---------- */
-.sp-feedback { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.sp-feedback-text {
-  width: 100%; min-height: 84px; box-sizing: border-box; resize: vertical;
-  padding: 8px 10px; border: 1px solid var(--color-separator-border, rgba(127,127,127,.28));
-  border-radius: 6px; background: transparent; color: inherit;
-  font: inherit; font-size: 12px; line-height: 1.6;
-}
-.sp-feedback-text:focus { outline: 2px solid var(--color-accent-primary-default, #3b82f6); outline-offset: -1px; }
-.sp-feedback-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.sp-feedback-count { font-variant-numeric: tabular-nums; }
-.sp-feedback-quota { text-align: right; }
-.sp-link-btn {
-  margin-left: 6px; padding: 0; border: 0; background: none;
-  font: inherit; font-size: 11.5px; color: var(--color-accent-primary-default, #3b82f6);
-  text-decoration: underline; cursor: pointer;
-}
-.sp-link-btn:disabled { opacity: .45; cursor: not-allowed; }
-.sp-link-btn:focus-visible { outline: 2px solid var(--color-accent-primary-default, #3b82f6); outline-offset: 2px; }
-.sp-feedback-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-/* <a> 当按钮用：补上和 .sp-btn 一样的外观 */
-.sp-feedback-issue {
-  display: inline-flex; align-items: center; height: 26px; box-sizing: border-box;
-  padding: 0 11px; border: 1px solid var(--color-separator-border, rgba(127,127,127,.28));
-  border-radius: 6px; background: transparent; color: inherit;
-  font-size: 12px; line-height: 1; text-decoration: none;
-}
-.sp-feedback-issue:hover { background: var(--color-background-tertiary-hover, rgba(127,127,127,.12)); }
-.sp-btn.sp-btn-primary { border-color: var(--color-accent-primary-default, #3b82f6); }
-.sp-btn:disabled { opacity: .45; cursor: not-allowed; }
-.sp-btn.sp-btn-primary:disabled { opacity: .45; }
-.sp-feedback-status { font-size: 12px; line-height: 1.6; }
-.sp-feedback-status.is-ok { color: var(--color-text-success, #2e7d32); font-weight: 500; }
-.sp-feedback-status.is-bad { color: var(--color-text-danger, #c4242a); }
-/* 成功回执：按钮从「主操作」变成「已完成」。opacity:1 是必须的——
- * :disabled 的 .45 会把它糊成灰色，等于没改。 */
-.sp-btn.sp-feedback-sent { border-color: var(--color-text-success, #2e7d32); color: var(--color-text-success, #2e7d32); opacity: 1; cursor: default; }
+/* ---------- 反馈 ----------
+   尺寸、圆角、hover、焦点环、成功态全部由共用视觉层生成。
+   这里此前传的是 input: 'sp-feedback-input' —— 一个**根本不存在的类**
+   （行为层实际产出的是 sp-feedback-text），等于没有任何样式来源，
+   输入框一直是浏览器默认外观。现在不再依赖 classes 传类名。 */
+${feedbackCss("sp", {
+  border: "var(--color-separator-border, rgba(127,127,127,.28))",
+  surface: "transparent",
+  raised: "var(--color-background-tertiary-hover, rgba(127,127,127,.12))",
+  text: "inherit",
+  muted: "var(--color-text-secondary, #656d76)",
+  accent: "var(--color-accent-primary-default, #3b82f6)",
+  ok: "var(--color-text-success, #2e7d32)",
+  bad: "var(--color-text-danger, #c4242a)",
+  radius: "6px",
+  // 外框卡片。本插件整页跟随宿主（透明底），卡片得自己深浅各给一个值。
+  // 值与 gt / wl / lc 的 --xx-surface 完全一致，六张卡片才是一个颜色；
+  // 只写白底会在深色宿主下变成一块白板。
+  card: "#ffffff",
+  cardDark: "#17191c",
+})}
 `;
 
 // 工作区路径可能含空格、引号、反斜杠和中文：编码成 base64 再交给
@@ -1341,15 +1325,20 @@ export default function activate(ctx) {
 
     return form.render(h, {
       prefix: 'sp',
+      // 不写 variant：默认带外壳（「反馈」标题 + 说明 + 外框卡片）。
+      // 以前这里连 variant 都没传，所以这一个插件的反馈区是整片裸的——
+      // 既没有标题也没有外框，正是用户指出的那种不一致。
       rows: 4,
       classes: {
-        input: 'sp-feedback-input',
-        primaryBtn: 'sp-btn sp-btn-primary',
-        secondaryBtn: 'sp-btn',
+        // 空：样式全部来自 sp-feedback-*（共用视觉层生成）。
+        // 原来这里写的是 sp-feedback-input —— 一个不存在的类名。
+        input: '',
+        primaryBtn: '',
+        secondaryBtn: '',
         hint: 'sp-setting-desc',
         note: '',
-        linkBtn: 'sp-link-btn',
-        muted: 'sp-btn-muted',
+        linkBtn: '',
+        muted: '',
       },
     });
   }

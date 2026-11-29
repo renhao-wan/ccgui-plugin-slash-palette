@@ -647,15 +647,13 @@ function useFeedbackForm(R, opts) {
     };
     const join = (a, b) => (a && b ? a + " " + b : a || b || "");
 
-    const head =
-      s.variant === "section"
-        ? h(
-            "div",
-            { className: prefix + "-section-label" },
-            h("h2", null, "反馈"),
-            h("p", null, "遇到问题或想提建议，两种方式任选其一。"),
-          )
-        : null;
+    // variant 决定外壳，三选一：
+    //   "section" —— 自带标题 + 说明 + 外框卡片（默认）。六个插件的反馈区
+    //               曾有「有标题有卡片 / 只有标题 / 两者都没有」三种形态，
+    //               用户看到的就是「有些外面有反馈字样和外框，有些没有」。
+    //   "bare"    —— 只出控件，外壳由调用方给（力扣套在自己的 settingSection 里）。
+    //   不写      —— 同 "bare"，保留旧行为。
+    const withShell = s.variant !== "bare";
 
     const body = [
       h("textarea", {
@@ -743,12 +741,35 @@ function useFeedbackForm(R, opts) {
       ),
     ].filter(Boolean);
 
-    if (s.variant === "section") {
+    if (withShell) {
+      // 类名统一走 `prefix-feedback-*`：外壳也是共用视觉层的一部分，
+      // 不能再让各插件用 `xx-section` 自己拼一套（wc 的 .wc-section-panel
+      // 就是这么来的——类名写了、CSS 从没写，于是没有外框）。
+      //
+      // 外面这层 wrap 只做一件事：声明容器。反馈区的折叠断点是
+      // `@container (max-width: 720px)`，而容器查询只对**容器内部的后代**生效——
+      // sp / wc / cli 的页面根元素没有 container-type，它们的反馈区就永远
+      // 不会折叠（截图里能看到前三格已经单列、后三格还是双列）。
+      // 把容器就近放，六个插件折叠的时机就一致了，也不去动插件全局布局
+      // （给页面根加 container-type 会改掉 fixed 定位的包含块）。
       return h(
-        "section",
-        { className: prefix + "-section" },
-        head,
-        h("div", { className: prefix + "-section-panel" }, body),
+        "div",
+        { className: prefix + "-feedback-wrap" },
+        h(
+          "section",
+          { className: prefix + "-feedback-section" + (c.section ? " " + c.section : "") },
+          h(
+            "div",
+            { className: prefix + "-feedback-label" },
+            h("h2", null, s.title || "反馈"),
+            h("p", null, s.description || "遇到问题或想提建议，两种方式任选其一。"),
+          ),
+          h(
+            "div",
+            { className: prefix + "-feedback-panel" + (c.panel ? " " + c.panel : "") },
+            body,
+          ),
+        ),
       );
     }
     return h("div", { className: prefix + "-feedback" }, body);
@@ -769,6 +790,263 @@ function useFeedbackForm(R, opts) {
     sendLabel,
     render,
   };
+}
+
+// ---- ccgui-plugin-shared/feedback-style.mjs ----
+/**
+ * 反馈区的**视觉层**——与 feedback-ui 的行为层配对，六个插件共用。
+ *
+ * 为什么必须有这一份：
+ * feedback-ui 只统一了「结构和行为」，样式一直由各插件手抄。结果是同一个
+ * 反馈区在六个插件里有六套外观：按钮高度 26 / 30 / 32 / 34 / 36px，
+ * hover 有的有有的没有，输入框圆角 6 / 7 / 9px。用户抽查三个插件就能看出
+ * 「不是一套东西」，而这恰恰是设置页最后一眼看到的地方。
+ *
+ * 更糟的是 cli-install-audit：它整套 UI 用内联 style，而**内联 style 写不出
+ * `:hover` / `:focus`**，所以那个插件的反馈按钮移上去毫无反应——交互也不一样。
+ *
+ * 和 Dropdown 那次是同一个病：五份手抄 → 抽进共用包。这里也照做，
+ * 只不过抽的是 CSS 文本而不是组件：各插件的 token 命名不同（--gt-* / --wl-*
+ * / --lc-*），色值继续由调用方通过 vars 传进来，结构、尺寸、交互一律由本库定。
+ *
+ * ## 统一的基准（从每日热点的参照实现取值）
+ *
+ * | 项 | 值 | 说明 |
+ * |---|---|---|
+ * | 控件高 | 32px | 原来 26/30/32/34/36 五种，取中位数；wc 正好是这个 |
+ * | 圆角 | 7px | 与各插件的按钮/输入框一致 |
+ * | 字号 | 13px | 12px 在高分屏上偏小，13px 是三个插件的既有值 |
+ * | 输入框最小高 | 96px | 五行正文的舒适高度 |
+ * | 焦点环 | `outline: 2px` 内缩 1px | 与各插件既有写法一致 |
+ *
+ * ## 为什么 vars 一律带中性兜底
+ *
+ * 早先有插件写 `var(--color-background-primary-default, #232326)`，兜底是
+ * **深色**，浅色主题下就成一块黑底。这里所有色值都由调用方传入；
+ * 传空则退到 `currentColor` / `rgba(127,127,127,...)` 这类**与主题无关**的中性值，
+ * 在深浅两色下都不会突兀。
+ */
+
+/** 反馈区产出的类名后缀。行为层加类名、校验层查 CSS，都以这一份为准。 */
+const FEEDBACK_CLASS_SUFFIXES = Object.freeze([
+  // 外壳：标题 + 说明 + 卡片。各插件曾有三种形态（有标题有卡片 / 有标题无卡片 /
+  // 两者都没有），用户看到的就是「有些外面有反馈字样和外框，有些没有」。
+  "section",
+  "label",
+  "panel",
+  // 只有外壳才有的容器层：给 @container 提供就近的包含块（理由见 feedbackCss）。
+  "wrap",
+  "text",
+  "row",
+  "count",
+  "quota",
+  "quota-retry",
+  "actions",
+  "issue",
+  "send",
+  "sent",
+  "status",
+]);
+
+/**
+ * 深色主题下的卡片底色覆盖。
+ *
+ * 三路适配与开发指南 §5.8 一致：`.dark` 由宿主切换类名、
+ * `html.dark` 兼容类名挂在 <html> 上的情况、`prefers-color-scheme`
+ * 覆盖系统级深色但宿主没有显式类名的情况。
+ *
+ * 只覆盖卡片底色，不覆盖别处——"跟随宿主"的插件其余部分仍用宿主的色，
+ * 这里只把它缺的那一层补上。
+ */
+function cardDarkRule(v, selector) {
+  return `/* 深色主题：卡片底色单独给一个值，否则透明页面上会露出一块白板。 */
+.dark ${selector}, html.dark ${selector} { background: ${v.cardDark}; }
+@media (prefers-color-scheme: dark) {
+  ${selector} { background: ${v.cardDark}; }
+}`;
+}
+
+/** 中性兜底值：不依赖主题，深浅两色下都成立。 */
+function neutralVars() {
+  return {
+    border: "rgba(127,127,127,.3)",
+    surface: "transparent",
+    // card 是外壳卡片的底色。与 surface 分开：输入框常要和卡片同底（透明），
+    // 但卡片本身必须有底色，否则外框里透出页面底色，看起来像没有外框。
+    card: "#ffffff",
+    raised: "rgba(127,127,127,.08)",
+    text: "inherit",
+    muted: "rgba(127,127,127,.85)",
+    accent: "#4c8dff",
+    ok: "#37b24d",
+    bad: "#e03131",
+    radius: "7px",
+    // 分节几何。默认值与 settingsCss() 的骨架**必须一致**——反馈区外壳就是
+    // 设置页分节的复制品，两者数值一分叉就会出现「反馈卡片比上下几节宽/窄」。
+    // 这组默认值在 test 里有交叉校验，改一处不改另一处会红。
+    labelWidth: "260px",
+    sectionPadding: "26px 0",
+    sectionGap: "32px",
+    panelGap: "18px",
+    panelPadding: "18px",
+    cardRadius: "12px",
+    // 折叠成单列的宽度阈值。与设置页其余分节保持一致；
+    // 各插件若自己的分节用别的值（wl 是 760），可以传自己的。
+    breakpoint: "720px",
+  };
+}
+
+/**
+ * 生成一整套反馈区 CSS。
+ *
+ * @param {string} prefix 类名前缀，与 `form.render(h, { prefix })` 保持一致
+ * @param {object} [vars] 各插件把自己的 token 映射进来；缺省走中性值
+ * @param {string} [vars.border] 边框色
+ * @param {string} [vars.surface] 控件底色（输入框、次要按钮）
+ * @param {string} [vars.card] 外壳卡片底色。和 surface 分开：输入框常与卡片同底，
+ *   但卡片自己必须有底色，否则外框里透出页面底色，看着就像没有外框。
+ * @param {string} [vars.raised] hover 底色
+ * @param {string} [vars.text] 正文色
+ * @param {string} [vars.muted] 次要文字色
+ * @param {string} [vars.accent] 强调色（焦点环、重试链接）
+ * @param {string} [vars.ok] 成功色
+ * @param {string} [vars.bad] 失败色
+ * @param {string} [vars.radius] 圆角
+ * @param {string} [vars.scope] 选择器前缀，如 `.gt-settings `；默认空
+ * @param {string} [vars.labelWidth] 左侧标签栏宽度，默认 `260px`
+ * @param {string} [vars.sectionPadding] 分节上下内边距，默认 `26px 0`
+ * @param {string} [vars.sectionGap] 左右两栏间距，默认 `32px`
+ * @param {string} [vars.panelGap] 卡片内元素间距，默认 `18px`
+ * @param {string} [vars.panelPadding] 卡片内边距，默认 `18px`
+ * @param {string} [vars.cardRadius] 卡片圆角，默认 `12px`
+ * @param {string} [vars.cardDark] 深色主题下的卡片底色。给了它就会额外产出
+ *   `.dark` / `html.dark` 两条覆盖规则（与开发指南 §5.8 的三路适配一致）。
+ *   给"跟随宿主"的插件用：它们整页是透明的，卡片必须自己深浅各给一个值，
+ *   否则深色宿主下会变成一块白板。
+ * @param {string} [vars.breakpoint] 折成单列的宽度阈值，默认 `720px`
+ * @returns {string} 可直接拼进注入 CSS 的文本
+ */
+function feedbackCss(prefix, vars) {
+  const v = Object.assign(neutralVars(), vars || {});
+  // 作用域可选：leetcode 这类整页样式会写 `.lc-settings .lc-feedback-text`
+  // 避免影响同页其它区域；cli 这种全局注入则不需要。
+  const s = prefix + "-feedback";
+  const scope = v.scope ? v.scope.trim() + " " : "";
+  const c = (name) => scope + "." + s + "-" + name;
+  // 外壳：`.xx-feedback-section` 是网格容器，label 在左、panel 在右。
+  // 这两个不挂 scope —— 它们本身就是分节容器，再嵌一层没有意义。
+  const sc = "." + s + "-section";
+
+  return `
+/* ---------- 反馈区外壳 ----------
+ * 与设置页其余分节同一套：260px 左标签、右侧卡片、顶部 1px 分隔线。
+ * 这套结构原来是各插件手写的（gt/wl/lc 有，wc/sp/cli 没有），
+ * 结果同一个「反馈」区块在不同插件里有的带标题和外框、有的一整片裸的。 */
+${c("wrap")} { container-type: inline-size; }
+${sc} {
+  display: grid; grid-template-columns: ${v.labelWidth} minmax(0, 1fr); gap: ${v.sectionGap};
+  padding: ${v.sectionPadding}; margin: 0; border-top: 1px solid ${v.border};
+}
+/* 与设置页其余分节同一条豁免：分节排在第一时不要顶部分隔线。 */
+${sc}:first-of-type { border-top: 0; padding-top: 8px; }
+${c("label")} { min-width: 0; }
+${c("label")} h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: ${v.text}; }
+${c("label")} p { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: ${v.muted}; }
+${c("panel")} {
+  display: flex; flex-direction: column; gap: ${v.panelGap};
+  background: ${v.card}; border: 1px solid ${v.border};
+  border-radius: ${v.cardRadius}; padding: ${v.panelPadding}; box-sizing: border-box;
+}
+${v.cardDark ? cardDarkRule(v, c("panel")) : ""}
+/* 窄屏收成一列：260px 标签栏在设计宽度以下会把输入框挤成一条最小高度都撑不住。
+ *
+ * 媒体查询和容器查询各写一条，原因是宿主把插件塞进的不一定是整窗：
+ *   - 设置页根元素带 container-type 的插件（gt / wl / lc）按**容器**宽度折叠，
+ *     和页面里其余分节同一条断点，不会出现「上面那一节已经单列、反馈区还双列」；
+ *   - 没带容器查询的插件（sp / wc / cli）退到按**视口**折叠。
+ * 两条同时存在时谁窄谁生效，语义就是「任一维度不够宽就折」。
+ *
+ * 阈值取 720：gt / lc 的分节规则就是 720，工作志是 760（略宽一点，无妨）。 */
+@media (max-width: ${v.breakpoint}) {
+  ${sc} { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px 0; }
+}
+@container (max-width: ${v.breakpoint}) {
+  ${sc} { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px 0; }
+}
+/* ---------- 反馈区控件 ----------
+ * 六个插件共用这一套：尺寸、圆角、hover、焦点环全部一致。
+ * 色值由调用方传入，这里只管结构与交互。 */
+${c("text")} {
+  width: 100%; min-height: 96px; box-sizing: border-box; resize: vertical;
+  padding: 9px 12px; font: inherit; font-size: 13px; line-height: 1.6;
+  border: 1px solid ${v.border}; border-radius: ${v.radius};
+  background: ${v.surface}; color: ${v.text};
+  transition: border-color 120ms ease;
+}
+${c("text")}::placeholder { color: ${v.muted}; }
+${c("text")}:hover:not(:disabled) { border-color: ${v.accent}; }
+${c("text")}:focus { outline: 2px solid ${v.accent}; outline-offset: -1px; }
+${c("text")}:disabled { opacity: .55; cursor: not-allowed; }
+
+${c("row")} {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin-top: 6px; font-size: 12px; color: ${v.muted};
+}
+${c("count")} { font-variant-numeric: tabular-nums; flex: none; }
+/* 额度用完时这句要能读懂，不要靠颜色区分——颜色在深浅色里不一致。 */
+${c("quota")} { text-align: right; }
+
+/* 额度区的「重试」：长得像链接但仍是按钮，键盘可达。 */
+${c("quota-retry")} {
+  margin-left: 6px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 12px; color: ${v.accent};
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+${c("quota-retry")}:hover:not(:disabled) { opacity: .8; }
+${c("quota-retry")}:disabled { opacity: .5; cursor: not-allowed; }
+${c("quota-retry")}:focus-visible { outline: 2px solid ${v.accent}; outline-offset: 2px; }
+
+${c("actions")} { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* <a> 当按钮用没有 <button> 的默认盒模型，补上同样的外观，
+ * 否则两个按钮在基线上对不齐。 */
+${c("issue")} {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 32px; box-sizing: border-box; padding: 0 14px;
+  border: 1px solid ${v.border}; border-radius: ${v.radius};
+  background: ${v.surface}; color: ${v.text};
+  font: inherit; font-size: 13px; line-height: 1; text-decoration: none;
+  cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease;
+}
+${c("issue")}:hover { background: ${v.raised}; border-color: ${v.accent}; }
+${c("issue")}:focus-visible { outline: 2px solid ${v.accent}; outline-offset: 2px; }
+
+${c("send")} {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 32px; box-sizing: border-box; padding: 0 14px;
+  border: 1px solid ${v.accent}; border-radius: ${v.radius};
+  background: ${v.accent}; color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+${c("send")}:hover:not(:disabled) { opacity: .88; }
+${c("send")}:active:not(:disabled) { opacity: .78; }
+${c("send")}:focus-visible { outline: 2px solid ${v.accent}; outline-offset: 2px; }
+${c("send")}:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 成功回执：按钮从「主操作」变成「已完成」——保留描边而不是整块变绿，
+ * 免得和「发送中」的忙碌态混淆；文字本身已改成「已发送」。
+ * opacity:1 是必须的——:disabled 的 .45 会把它又糊成灰色，等于没改。 */
+${c("sent")} {
+  border-color: ${v.ok}; background: transparent; color: ${v.ok};
+  opacity: 1; cursor: default;
+}
+${c("sent")}:hover:not(:disabled) { opacity: 1; background: transparent; }
+
+${c("status")} { margin: 10px 0 0; font-size: 13px; line-height: 1.55; }
+${c("status")}.is-ok { color: ${v.ok}; font-weight: 500; }
+${c("status")}.is-bad { color: ${v.bad}; }
+`.trim();
 }
 
 // 宿主可能已经自己处理这些命令，默认不显示，避免重复
@@ -1048,43 +1326,27 @@ const UI_CSS = `
   .sp-spinner, .sp-panel, .sp-toast { animation: none; }
 }
 
-/* ---------- 反馈 ---------- */
-.sp-feedback { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.sp-feedback-text {
-  width: 100%; min-height: 84px; box-sizing: border-box; resize: vertical;
-  padding: 8px 10px; border: 1px solid var(--color-separator-border, rgba(127,127,127,.28));
-  border-radius: 6px; background: transparent; color: inherit;
-  font: inherit; font-size: 12px; line-height: 1.6;
-}
-.sp-feedback-text:focus { outline: 2px solid var(--color-accent-primary-default, #3b82f6); outline-offset: -1px; }
-.sp-feedback-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.sp-feedback-count { font-variant-numeric: tabular-nums; }
-.sp-feedback-quota { text-align: right; }
-.sp-link-btn {
-  margin-left: 6px; padding: 0; border: 0; background: none;
-  font: inherit; font-size: 11.5px; color: var(--color-accent-primary-default, #3b82f6);
-  text-decoration: underline; cursor: pointer;
-}
-.sp-link-btn:disabled { opacity: .45; cursor: not-allowed; }
-.sp-link-btn:focus-visible { outline: 2px solid var(--color-accent-primary-default, #3b82f6); outline-offset: 2px; }
-.sp-feedback-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-/* <a> 当按钮用：补上和 .sp-btn 一样的外观 */
-.sp-feedback-issue {
-  display: inline-flex; align-items: center; height: 26px; box-sizing: border-box;
-  padding: 0 11px; border: 1px solid var(--color-separator-border, rgba(127,127,127,.28));
-  border-radius: 6px; background: transparent; color: inherit;
-  font-size: 12px; line-height: 1; text-decoration: none;
-}
-.sp-feedback-issue:hover { background: var(--color-background-tertiary-hover, rgba(127,127,127,.12)); }
-.sp-btn.sp-btn-primary { border-color: var(--color-accent-primary-default, #3b82f6); }
-.sp-btn:disabled { opacity: .45; cursor: not-allowed; }
-.sp-btn.sp-btn-primary:disabled { opacity: .45; }
-.sp-feedback-status { font-size: 12px; line-height: 1.6; }
-.sp-feedback-status.is-ok { color: var(--color-text-success, #2e7d32); font-weight: 500; }
-.sp-feedback-status.is-bad { color: var(--color-text-danger, #c4242a); }
-/* 成功回执：按钮从「主操作」变成「已完成」。opacity:1 是必须的——
- * :disabled 的 .45 会把它糊成灰色，等于没改。 */
-.sp-btn.sp-feedback-sent { border-color: var(--color-text-success, #2e7d32); color: var(--color-text-success, #2e7d32); opacity: 1; cursor: default; }
+/* ---------- 反馈 ----------
+   尺寸、圆角、hover、焦点环、成功态全部由共用视觉层生成。
+   这里此前传的是 input: 'sp-feedback-input' —— 一个**根本不存在的类**
+   （行为层实际产出的是 sp-feedback-text），等于没有任何样式来源，
+   输入框一直是浏览器默认外观。现在不再依赖 classes 传类名。 */
+${feedbackCss("sp", {
+  border: "var(--color-separator-border, rgba(127,127,127,.28))",
+  surface: "transparent",
+  raised: "var(--color-background-tertiary-hover, rgba(127,127,127,.12))",
+  text: "inherit",
+  muted: "var(--color-text-secondary, #656d76)",
+  accent: "var(--color-accent-primary-default, #3b82f6)",
+  ok: "var(--color-text-success, #2e7d32)",
+  bad: "var(--color-text-danger, #c4242a)",
+  radius: "6px",
+  // 外框卡片。本插件整页跟随宿主（透明底），卡片得自己深浅各给一个值。
+  // 值与 gt / wl / lc 的 --xx-surface 完全一致，六张卡片才是一个颜色；
+  // 只写白底会在深色宿主下变成一块白板。
+  card: "#ffffff",
+  cardDark: "#17191c",
+})}
 `;
 
 // 工作区路径可能含空格、引号、反斜杠和中文：编码成 base64 再交给
@@ -2068,15 +2330,20 @@ export default function activate(ctx) {
 
     return form.render(h, {
       prefix: 'sp',
+      // 不写 variant：默认带外壳（「反馈」标题 + 说明 + 外框卡片）。
+      // 以前这里连 variant 都没传，所以这一个插件的反馈区是整片裸的——
+      // 既没有标题也没有外框，正是用户指出的那种不一致。
       rows: 4,
       classes: {
-        input: 'sp-feedback-input',
-        primaryBtn: 'sp-btn sp-btn-primary',
-        secondaryBtn: 'sp-btn',
+        // 空：样式全部来自 sp-feedback-*（共用视觉层生成）。
+        // 原来这里写的是 sp-feedback-input —— 一个不存在的类名。
+        input: '',
+        primaryBtn: '',
+        secondaryBtn: '',
         hint: 'sp-setting-desc',
         note: '',
-        linkBtn: 'sp-link-btn',
-        muted: 'sp-btn-muted',
+        linkBtn: '',
+        muted: '',
       },
     });
   }
