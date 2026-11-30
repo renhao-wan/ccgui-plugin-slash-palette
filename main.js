@@ -2161,6 +2161,10 @@ export default function activate(ctx) {
     if (!open) return null;
 
     function onKeyDown(e) {
+      // 中文输入法组字期间，Enter / 上下键属于候选上屏与翻页，不是选命令。
+      // 不拦的话，用拼音搜「日报」按 Enter 选词会被当成「接受当前命令」，
+      // 把 invoke 直接写进聊天框并替换掉用户原有的草稿。
+      if (e.isComposing || e.keyCode === 229) return;
       // Esc 挂在面板容器上：焦点落在关闭按钮或列表项时同样生效
       if (e.key === 'Escape') {
         e.preventDefault();

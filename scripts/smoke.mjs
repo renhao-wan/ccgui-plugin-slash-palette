@@ -722,6 +722,12 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "slash-palette-fixture-"))
   }
 }
 
+// 中文输入法组字期间 Enter 是「候选上屏」，不是「选当前命令」。
+// 不拦的话，用拼音搜「日报」按 Enter 选词会把 invoke 直接写进聊天框、
+// 并替换掉用户原有草稿。React 替身不模拟真实键盘，只能静态钉住。
+const panelSrc = fs.readFileSync(new URL('../src/main.head.js', import.meta.url), 'utf8');
+const imeGuarded = /function onKeyDown\(e\)\s*\{[\s\S]{0,400}?if \(e\.isComposing \|\| e\.keyCode === 229\) return/.test(panelSrc);
+
 const checks = [
   ['注册了状态行控件', !!statusItem],
   ['注册了 overlay', !!overlay],
@@ -782,6 +788,7 @@ const checks = [
   ['路径仅差尾分隔符/空白时不重扫', layered.pathNormalized],
   ['工作区取不到时沿用上次且不重扫', layered.nullWsKeeps],
   ['样式通过宿主主题注入一次', injectedCss.length >= 1 && injectedCss[0].indexOf('.sp-chip') >= 0],
+  ['面板按键处理拦输入法合成期事件', imeGuarded],
   ['卸载函数可安全执行', disposeOk],
   ...feedbackChecks,
 ];
